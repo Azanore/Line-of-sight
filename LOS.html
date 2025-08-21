@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minimal Line of Sight Grid</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #1a1a1a;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: #fff;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+            padding: 0;
+            position: relative;
+        }
+
+        /* Sidebar controls */
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 180px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-height: calc(100vh - 40px);
+            overflow-y: auto;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .control-group {
+            background: rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 8px;
+            padding: 12px;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            pointer-events: auto;
+        }
+
+        .control-group h3 {
+            font-size: 11px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #ccc;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Consistent input styling */
+        input[type="range"] {
+            width: 100%;
+            margin: 6px 0;
+            -webkit-appearance: none;
+            height: 5px;
+            border-radius: 3px;
+            background: rgba(255,255,255,0.1);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #0066ff;
+            cursor: pointer;
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #0066ff;
+            cursor: pointer;
+            border: none;
+        }
+
+        /* Consistent button styling */
+        .btn {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: #fff;
+            padding: 6px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 10px;
+            font-weight: 500;
+            transition: all 0.15s ease;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .btn:hover {
+            background: rgba(255,255,255,0.15);
+            border-color: rgba(255,255,255,0.3);
+        }
+
+        .btn.active {
+            background: rgba(0,102,255,0.3);
+            border-color: rgba(0,102,255,0.5);
+            color: #fff;
+        }
+
+        /* Button layouts */
+        .btn-row {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        .btn-row .btn {
+            flex: 1;
+        }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 5px;
+            margin-top: 6px;
+        }
+
+        .btn-full {
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        /* Legend styling */
+        .legend {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            font-size: 10px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .legend-color {
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        /* Main viewport */
+        .viewport {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1200px;
+            overflow: hidden;
+        }
+
+        .grid-container {
+            /* Base 3D container controlled via CSS variables for easy style switching */
+            --tx: 0px;
+            --ty: 0px;
+            --scale: 1;
+            --orientation: rotateX(37.5deg) rotateZ(45deg);
+            --extra: translateZ(0px);
+            transform-style: preserve-3d;
+            transform: translate3d(var(--tx), var(--ty), 0px) var(--orientation) var(--extra) scale3d(var(--scale), var(--scale), 1);
+        }
+
+        .grid {
+            display: grid;
+            gap: 1px;
+            transform-style: preserve-3d;
+        }
+
+        /* Single grid style (Classic Isometric) is the default via .grid-container variables */
+
+        /* Grid cells */
+        .cell {
+            width: 28px;
+            height: 28px;
+            cursor: pointer;
+            position: relative;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        /* Cell states */
+        .cell.empty {
+            background: #444;
+        }
+
+        .cell.empty:hover {
+            background: #555;
+        }
+
+        .cell.player {
+            background: #0066ff;
+            box-shadow: 0 0 10px rgba(0,102,255,0.5);
+        }
+
+        .cell.visible {
+            background: #666;
+        }
+
+        .cell.blocked {
+            background: #cc3333;
+        }
+
+        .cell.obstacle {
+            background: #222;
+        }
+
+        /* Parity variations */
+        .cell.empty.odd { background: #505050; }
+        .cell.visible.odd { background: #7a7a7a; }
+        .cell.blocked.odd { background: #e04a4a; }
+        .cell.obstacle.odd { background: #2f2f2f; }
+        .cell.player.odd { background: #0a7bff; }
+
+        /* Visual annotation colors */
+        .cell.visual.color-yellow { background: #e6c400; }
+        .cell.visual.color-yellow.odd { background: #ffd400; }
+        .cell.visual.color-purple { background: #8a4bff; }
+        .cell.visual.color-purple.odd { background: #9a63ff; }
+        .cell.visual.color-cyan { background: #00c8d7; }
+        .cell.visual.color-cyan.odd { background: #00dbe8; }
+        .cell.visual.color-lime { background: #57d100; }
+        .cell.visual.color-lime.odd { background: #63e000; }
+        .cell.visual.color-orange { background: #ff8a00; }
+        .cell.visual.color-orange.odd { background: #ffa000; }
+
+        /* Info overlay */
+        .info {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 11px;
+            color: rgba(255,255,255,0.6);
+            line-height: 1.4;
+        }
+
+        /* Drag cursor state */
+        .viewport.dragging {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <div class="control-group">
+                <h3>Grid Size</h3>
+                <span style="font-size: 10px; color: #999;"><span id="sizeDisplay">25</span>×<span id="sizeDisplayY">25</span></span>
+                <input type="range" id="sizeSlider" min="10" max="35" value="25">
+                <button class="btn btn-full" onclick="clearGrid()">Clear Grid</button>
+            </div>
+
+            <div class="control-group">
+                <h3>View Controls</h3>
+                <span style="font-size: 10px; color: #999;">Zoom: <span id="zoomDisplay">1.00×</span></span>
+                <input type="range" id="zoomSlider" min="0" max="6" step="1" value="3" />
+                <div class="btn-row">
+                    <button class="btn" id="zoomOutBtn">-</button>
+                    <button class="btn" id="zoomInBtn">+</button>
+                    <button class="btn" id="zoomResetBtn">Reset Zoom</button>
+                </div>
+                <button class="btn btn-full" id="resetPositionBtn">Reset Position</button>
+            </div>
+
+            <div class="control-group">
+                <h3>Annotations</h3>
+                <div class="btn-grid">
+                    <button id="colorNone" class="btn" onclick="selectVisualColor(null)">None</button>
+                    <button id="colorYellow" class="btn" onclick="selectVisualColor('yellow')">Yellow</button>
+                    <button id="colorPurple" class="btn" onclick="selectVisualColor('purple')">Purple</button>
+                    <button id="colorCyan" class="btn" onclick="selectVisualColor('cyan')">Cyan</button>
+                    <button id="colorLime" class="btn" onclick="selectVisualColor('lime')">Lime</button>
+                    <button id="colorOrange" class="btn" onclick="selectVisualColor('orange')">Orange</button>
+                </div>
+                <button class="btn btn-full" onclick="clearVisuals()">Clear Annotations</button>
+            </div>
+            <div class="control-group">
+                <h3>Legend</h3>
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #444;"></div>
+                        <span>Empty</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #0066ff;"></div>
+                        <span>Player</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #222;"></div>
+                        <span>Obstacle</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #666;"></div>
+                        <span>Visible</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #cc3333;"></div>
+                        <span>Blocked</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="viewport">
+            <div class="grid-container" id="gridContainer">
+                <div class="grid" id="grid"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="info">
+        Left click: Place/move player | Right click: Toggle obstacle | Wheel: Zoom | Drag: Pan
+    </div>
+
+    <script>
+        let gridSize = 25;
+        const cellSize = 28;
+        let playerPos = null;
+        let obstacles = new Set();
+        let cells = [];
+        let visuals = new Map();
+        let selectedVisualColor = null;
+        let translateX = 0;
+        let translateY = 0;
+
+        // DOM elements
+        const gridElement = document.getElementById('grid');
+        const gridContainer = document.getElementById('gridContainer');
+        const viewport = document.querySelector('.viewport');
+        const sizeDisplay = document.getElementById('sizeDisplay');
+        const sizeDisplayY = document.getElementById('sizeDisplayY');
+        const zoomSlider = document.getElementById('zoomSlider');
+        const zoomDisplay = document.getElementById('zoomDisplay');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+        const zoomResetBtn = document.getElementById('zoomResetBtn');
+        const resetPositionBtn = document.getElementById('resetPositionBtn');
+
+        // Zoom system
+        const zoomLevels = [0.50, 0.65, 0.75, 1.00, 1.25, 1.50, 2.00];
+        let zoomIndex = 3; // default to 1.0x
+
+        // Panning system
+        let isPanning = false;
+        let potentialPan = false;
+        let pannedDuringDrag = false;
+        let suppressNextClick = false;
+        const dragThreshold = 4;
+        let panStartX = 0, panStartY = 0;
+        let startTranslateX = 0, startTranslateY = 0;
+        let spaceDown = false;
+
+        function initGrid() {
+            gridElement.innerHTML = '';
+            cells = [];
+            
+            gridElement.style.gridTemplateColumns = `repeat(${gridSize}, ${cellSize}px)`;
+            
+            const fragment = document.createDocumentFragment();
+            
+            for (let row = 0; row < gridSize; row++) {
+                cells[row] = [];
+                for (let col = 0; col < gridSize; col++) {
+                    const cell = document.createElement('div');
+                    const isOdd = ((row + col) % 2) === 1;
+                    cell.className = 'cell empty' + (isOdd ? ' odd' : '');
+                    cell.dataset.parity = isOdd ? 'odd' : 'even';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+                    
+                    fragment.appendChild(cell);
+                    cells[row][col] = cell;
+                }
+            }
+            
+            gridElement.appendChild(fragment);
+        }
+
+        // Event listeners
+        gridElement.addEventListener('click', handleClick);
+        gridElement.addEventListener('contextmenu', handleRightClick);
+
+        function setZoomIndex(newIndex) {
+            zoomIndex = Math.max(0, Math.min(zoomLevels.length - 1, newIndex));
+            const scale = zoomLevels[zoomIndex];
+            updateGridTransform(scale);
+            updateZoomUI();
+        }
+
+        function updateZoomUI() {
+            if (zoomSlider) zoomSlider.value = String(zoomIndex);
+            if (zoomDisplay) zoomDisplay.textContent = `${zoomLevels[zoomIndex].toFixed(2)}×`;
+        }
+
+        function updateGridTransform(scale = zoomLevels[zoomIndex]) {
+            // Only update composable variables; orientation/extra provided by CSS class styles
+            gridContainer.style.setProperty('--tx', `${translateX}px`);
+            gridContainer.style.setProperty('--ty', `${translateY}px`);
+            gridContainer.style.setProperty('--scale', `${scale}`);
+        }
+
+        function resetPosition() {
+            translateX = 0;
+            translateY = 0;
+            updateGridTransform();
+        }
+
+        // Mouse wheel zoom
+        viewport.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY;
+            if (delta > 0) setZoomIndex(zoomIndex - 1); 
+            else setZoomIndex(zoomIndex + 1);
+        }, { passive: false });
+
+        // Zoom controls
+        zoomSlider?.addEventListener('input', (e) => {
+            setZoomIndex(parseInt(e.target.value));
+        });
+        zoomInBtn?.addEventListener('click', () => setZoomIndex(zoomIndex + 1));
+        zoomOutBtn?.addEventListener('click', () => setZoomIndex(zoomIndex - 1));
+        zoomResetBtn?.addEventListener('click', () => setZoomIndex(3)); // Reset to 1.00x
+        resetPositionBtn?.addEventListener('click', resetPosition);
+
+        // Keyboard events
+        window.addEventListener('keydown', (e) => { 
+            if (e.code === 'Space') { 
+                e.preventDefault(); 
+                spaceDown = true; 
+            }
+        });
+        window.addEventListener('keyup', (e) => { 
+            if (e.code === 'Space') { 
+                spaceDown = false; 
+            }
+        });
+
+        // Panning system
+        viewport.addEventListener('mousedown', (e) => {
+            if (e.button === 0) {
+                potentialPan = true;
+                pannedDuringDrag = false;
+                panStartX = e.clientX;
+                panStartY = e.clientY;
+                startTranslateX = translateX;
+                startTranslateY = translateY;
+            } else if (e.button === 1 || spaceDown) {
+                isPanning = true;
+                pannedDuringDrag = true;
+                viewport.classList.add('dragging');
+                panStartX = e.clientX;
+                panStartY = e.clientY;
+                startTranslateX = translateX;
+                startTranslateY = translateY;
+                e.preventDefault();
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (potentialPan && !isPanning) {
+                const dx0 = e.clientX - panStartX;
+                const dy0 = e.clientY - panStartY;
+                if (Math.abs(dx0) > dragThreshold || Math.abs(dy0) > dragThreshold) {
+                    isPanning = true;
+                    pannedDuringDrag = true;
+                    viewport.classList.add('dragging');
+                }
+            }
+            if (!isPanning) return;
+            const dx = e.clientX - panStartX;
+            const dy = e.clientY - panStartY;
+            translateX = startTranslateX + dx;
+            translateY = startTranslateY + dy;
+            updateGridTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (isPanning) {
+                isPanning = false;
+                viewport.classList.remove('dragging');
+            }
+            if (pannedDuringDrag) suppressNextClick = true;
+            pannedDuringDrag = false;
+            potentialPan = false;
+        });
+
+        function handleClick(e) {
+            if (suppressNextClick) { 
+                suppressNextClick = false; 
+                return; 
+            }
+            const cell = e.target;
+            if (!cell.classList.contains('cell')) return;
+            
+            const row = parseInt(cell.dataset.row);
+            const col = parseInt(cell.dataset.col);
+            
+            // Visual color mode
+            if (selectedVisualColor) {
+                const key = `${row},${col}`;
+                const existing = visuals.get(key);
+                if (existing === selectedVisualColor) {
+                    visuals.delete(key);
+                } else {
+                    visuals.set(key, selectedVisualColor);
+                }
+                updateDisplay();
+                return;
+            }
+
+            // Player placement
+            if (playerPos && playerPos.row === row && playerPos.col === col) {
+                playerPos = null;
+            } else if (!obstacles.has(`${row},${col}`)) {
+                playerPos = { row, col };
+            }
+            
+            updateDisplay();
+        }
+
+        function handleRightClick(e) {
+            e.preventDefault();
+            const cell = e.target;
+            if (!cell.classList.contains('cell')) return;
+            
+            const row = parseInt(cell.dataset.row);
+            const col = parseInt(cell.dataset.col);
+            const key = `${row},${col}`;
+            
+            if (playerPos && playerPos.row === row && playerPos.col === col) return;
+            
+            if (obstacles.has(key)) {
+                obstacles.delete(key);
+            } else {
+                obstacles.add(key);
+            }
+            
+            updateDisplay();
+        }
+
+        // Ray casting line of sight algorithm
+        function hasLineOfSight(fromRow, fromCol, toRow, toCol) {
+            if (fromRow === toRow && fromCol === toCol) return true;
+
+            // Calculate ray direction
+            const dx = toCol - fromCol;
+            const dy = toRow - fromRow;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            // Normalize direction vector
+            const dirX = dx / distance;
+            const dirY = dy / distance;
+            
+            // Ray casting parameters - ensure we never skip a grid cell
+            const stepSize = Math.min(0.05, 0.5 / distance); // Dynamic step size
+            const numSteps = Math.ceil(distance / stepSize);
+            
+            // Cast ray from source to target
+            for (let i = 1; i <= numSteps; i++) {
+                const t = i * stepSize;
+                const rayX = fromCol + dirX * t;
+                const rayY = fromRow + dirY * t;
+                
+                // Convert ray position to grid coordinates
+                const gridX = Math.round(rayX);
+                const gridY = Math.round(rayY);
+                
+                // Check bounds
+                if (gridX < 0 || gridX >= gridSize || gridY < 0 || gridY >= gridSize) {
+                    return false;
+                }
+                
+                // Check if ray hits an obstacle
+                if (obstacles.has(`${gridY},${gridX}`)) {
+                    return false;
+                }
+            }
+            
+            return true;
+        }
+
+        function updateDisplay() {
+            for (let row = 0; row < gridSize; row++) {
+                for (let col = 0; col < gridSize; col++) {
+                    const cell = cells[row][col];
+                    const key = `${row},${col}`;
+                    const suffix = cell.dataset.parity === 'odd' ? ' odd' : '';
+                    
+                    if (playerPos && playerPos.row === row && playerPos.col === col) {
+                        cell.className = 'cell player' + suffix;
+                    } else if (obstacles.has(key)) {
+                        cell.className = 'cell obstacle' + suffix;
+                    } else if (playerPos && hasLineOfSight(playerPos.row, playerPos.col, row, col)) {
+                        cell.className = 'cell visible' + suffix;
+                    } else {
+                        cell.className = (playerPos ? 'cell blocked' : 'cell empty') + suffix;
+                    }
+
+                    // Apply visual overlay
+                    const visualColor = visuals.get(key);
+                    if (visualColor) {
+                        cell.className += ' visual color-' + visualColor;
+                    }
+                }
+            }
+        }
+
+        function clearGrid() {
+            playerPos = null;
+            obstacles.clear();
+            visuals.clear();
+            updateDisplay();
+        }
+
+        function clearVisuals() {
+            visuals.clear();
+            updateDisplay();
+        }
+
+        function selectVisualColor(color) {
+            selectedVisualColor = color;
+            const buttons = ['colorNone','colorYellow','colorPurple','colorCyan','colorLime','colorOrange'];
+            buttons.forEach(id => document.getElementById(id)?.classList.remove('active'));
+            
+            if (color === null) {
+                document.getElementById('colorNone')?.classList.add('active');
+            } else {
+                const btnId = 'color' + color.charAt(0).toUpperCase() + color.slice(1);
+                document.getElementById(btnId)?.classList.add('active');
+            }
+        }
+
+        // Grid size control
+        document.getElementById('sizeSlider').addEventListener('input', (e) => {
+            gridSize = parseInt(e.target.value);
+            sizeDisplay.textContent = gridSize;
+            sizeDisplayY.textContent = gridSize;
+            
+            playerPos = null;
+            obstacles.clear();
+            visuals.clear();
+            
+            initGrid();
+            updateDisplay();
+        });
+
+        // Initialize
+        initGrid();
+        updateDisplay();
+        setZoomIndex(3);
+        selectVisualColor(null);
+
+        // Style switching removed: Classic Isometric is default via .grid-container
+    </script>
+</body>
+</html>
